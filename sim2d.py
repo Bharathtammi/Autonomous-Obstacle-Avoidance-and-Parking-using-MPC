@@ -7,57 +7,48 @@ from scipy.optimize import minimize
 import time
 
 
-def sim_run(options, MPC):
-    start = time.process_time()
-    # Simulator Options
-    FIG_SIZE = options['FIG_SIZE'] # [Width, Height]
-    OBSTACLES = options['OBSTACLES']
+def simulate(mpc, steps=250):
+    """Run bounded receding-horizon optimization without a GUI.
 
-    mpc = MPC()
-
-    num_inputs = 2
-    u = np.zeros(mpc.horizon*num_inputs)
-    bounds = []
-
-    # Set bounds for inputs bounded optimization.
-    for i in range(mpc.horizon):
-        bounds += [[-1, 1]]
-        bounds += [[-0.8, 0.8]]
-
-    ref_1 = mpc.reference1
-    ref_2 = mpc.reference2
-    ref = ref_1
-
-    state_i = np.array([[0,0,0,0]])
-    u_i = np.array([[0,0]])
-    sim_total = 250
-    predict_info = [state_i]
-
-    for i in range(1,sim_total+1):
-        u = np.delete(u,0)
-        u = np.delete(u,0)
-        u = np.append(u, u[-2])
-        u = np.append(u, u[-2])
-        start_time = time.time()
-
-        # Non-linear optimization.
-        u_solution = minimize(mpc.cost_function, u, (state_i[-1], ref),
-                                method='SLSQP',
-                                bounds=bounds,
-                                tol = 1e-5)
-        print('Step ' + str(i) + ' of ' + str(sim_total) + '   Time ' + str(round(time.time() - start_time,5)))
-        u = u_solution.x
-        y = mpc.plant_model(state_i[-1], mpc.dt, u[0], u[1])
-        if (i > 130 and ref_2 != None):
-            ref = ref_2
-        predicted_state = np.array([y])
+    Returns state history, controls and per-step predictions. Simulation only;
+    this point-vehicle cost model is not a collision safety guarantee.
+    """
+    if steps < 1:
+        raise ValueError("steps must be positive")
+    u = np.zeros(mpc.horizon * 2)
+    bounds = [(-1, 1), (-0.8, 0.8)] * mpc.horizon
+    states = [np.zeros(4)]
+    actions = [np.zeros(2)]
+    predictions = [np.array([states[0]])]
+    for i in range(1, steps + 1):
+        # Shift one complete throttle/steering pair and repeat the final pair.
+        u = np.concatenate((u[2:], u[-2:]))
+        ref = mpc.reference2 if i > 130 and mpc.reference2 is not None else mpc.reference1
+        solution = minimize(mpc.cost_function, u, (states[-1], ref),
+                            method="SLSQP", bounds=bounds, tol=1e-5,
+                            options={"maxiter": 500})
+        if not solution.success or not np.isfinite(solution.x).all():
+            raise RuntimeError(f"MPC optimizer failed at step {i}: {solution.message}")
+        u = solution.x
+        state = np.asarray(mpc.plant_model(states[-1], mpc.dt, u[0], u[1]))
+        if not np.isfinite(state).all():
+            raise RuntimeError(f"Non-finite state at step {i}")
+        predicted = [state]
         for j in range(1, mpc.horizon):
-            predicted = mpc.plant_model(predicted_state[-1], mpc.dt, u[2*j], u[2*j+1])
-            predicted_state = np.append(predicted_state, np.array([predicted]), axis=0)
-        predict_info += [predicted_state]
-        state_i = np.append(state_i, np.array([y]), axis=0)
-        u_i = np.append(u_i, np.array([(u[0], u[1])]), axis=0)
+            predicted.append(mpc.plant_model(predicted[-1], mpc.dt, u[2*j], u[2*j+1]))
+        states.append(state)
+        actions.append(u[:2].copy())
+        predictions.append(np.asarray(predicted))
+    return np.asarray(states), np.asarray(actions), predictions
 
+
+def sim_run(options, MPC, steps=250):
+    start = time.process_time()
+    FIG_SIZE = options["FIG_SIZE"]
+    OBSTACLES = options["OBSTACLES"]
+    mpc = MPC()
+    ref_1, ref_2 = mpc.reference1, mpc.reference2
+    state_i, u_i, predict_info = simulate(mpc, steps)
 
     ###################
     # SIMULATOR DISPLAY
