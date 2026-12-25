@@ -28,7 +28,7 @@ cd Autonomous-Obstacle-Avoidance-and-Parking-using-MPC
 ### 2. Install Dependencies
 
 ```bash
-pip install numpy scipy matplotlib casadi
+python -m pip install -r requirements.txt
 ```
 
 ### 3. Run Obstacle Avoidance
@@ -42,3 +42,25 @@ python mpc_obstacle_avoidance.py
 ```bash
 python mpc_parking.py
 ```
+
+
+### Offline verification (no GUI)
+
+```bash
+MPLBACKEND=Agg python -m unittest -v test_mpc
+python mpc_obstacle_avoidance.py --headless --steps 10
+python mpc_parking.py --headless --steps 10
+```
+
+The controller uses the kinematic bicycle model with wheelbase 2.5 m, bounded throttle and steering, and SciPy SLSQP receding-horizon optimization. The obstacle term is a soft cost, not a hard collision constraint; the project is an educational point-model simulation and is **not** intended for real vehicle control. A short headless run checks integration, not completion of a full parking maneuver.
+
+### Verified simulation example
+
+A local CPU run of each 250-step scenario returned the following rounded final state ([x, y, heading in radians, velocity]):
+
+| Scenario | Final state |
+|---|---|
+| Obstacle avoidance | [10.000, -0.024, -0.002, 0.000] |
+| Parking | [9.997, 2.000, 1.568, 0.000] |
+
+The parking target is (10, 2, approximately pi/2). These results are for the included simulation parameters and do not measure vehicle-footprint clearance, real-time control performance or physical parking safety.

@@ -31,7 +31,7 @@ class ModelPredictiveControl:
         # New states
         x_dot = v_t*np.cos(psi_t) 
         y_dot = v_t*np.sin(psi_t)
-        psi_dot = v_t * np.tan(beta/2.5)
+        psi_dot = v_t * np.tan(beta) / 2.5
         v_dot = a_t
 
         x_t += x_dot*dt
@@ -47,13 +47,12 @@ class ModelPredictiveControl:
         cost = 0.0
 
         for k in range(0, self.horizon):
-            ts = [0, 1]
-            v_start = state[3]
             state = self.plant_model(state, self.dt, u[k*2], u[k*2+1])
 
             cost += (ref[0] - state[0])**2
             cost += (ref[1] - state[1])**2
-            cost += (ref[2] - state[2])**2
+            angle_error = np.arctan2(np.sin(ref[2] - state[2]), np.cos(ref[2] - state[2]))
+            cost += angle_error**2
             cost += self.obstacle_cost(state[0], state[1])
         return cost
 
@@ -63,7 +62,18 @@ class ModelPredictiveControl:
         if (distance > 2): #2m
             return 15
         else:
-            return 1/distance*30
+            return 30 / max(distance, 1e-3)
 
-sim_run(options, ModelPredictiveControl)
+if __name__ == "__main__":
+    import argparse
+    from sim2d import simulate
+    parser = argparse.ArgumentParser(description="MPC 2D simulation")
+    parser.add_argument("--steps", type=int, default=250)
+    parser.add_argument("--headless", action="store_true", help="run without the animation")
+    args = parser.parse_args()
+    if args.headless:
+        states, _, _ = simulate(ModelPredictiveControl(), steps=args.steps)
+        print(f"Simulated {args.steps} steps; final state: {states[-1].round(3).tolist()}")
+    else:
+        sim_run(options, ModelPredictiveControl, steps=args.steps)
 
